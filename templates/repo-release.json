@@ -1,0 +1,27 @@
+{
+  "tagFormat": "v{version}",
+  "version": {
+    "kind": "semver",
+    "fields": [
+      { "path": "package.json", "field": "version" },
+      { "path": "manifest.json", "field": "version" },
+      { "path": "versions.json", "addEntry": true, "minAppVersionFrom": "manifest.json" },
+      { "path": "packaging/PKGBUILD", "format": "pkgbuild", "field": "pkgver" }
+    ],
+    "lockfile": "package-lock.json",
+    "prereleaseLabel": "rc"
+  },
+  "build": {
+    "nodeVersion": "22",
+    "install": "npm ci",
+    "test": "npm test",
+    "build": "npm run build",
+    "pack": "",
+    "artifactPaths": ["dist/**"]
+  },
+  "release": {
+    "enabled": true,
+    "assets": ["main.js", "manifest.json", "styles.css"],
+    "packageWorkflow": "package.yml"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "repo-ops",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "semver": "^7.7.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/DecibillyJoel/repo-ops/schema/repo-release.schema.json",
+  "title": "Repo release config",
+  "description": "The .github/repo-release.json file that the shared release scripts read in each repository.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tagFormat", "version", "build", "release"],
+  "properties": {
+    "tagFormat": {
+      "type": "string",
+      "pattern": "^[^{}]*\\{version\\}[^{}]*$"
+    },
+    "version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fields", "lockfile"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["semver", "fork"],
+          "default": "semver"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path", "field"],
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "field": { "type": "string", "minLength": 1 },
+                  "format": {
+                    "type": "string",
+                    "enum": ["json", "yaml", "pkgbuild"]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path", "addEntry"],
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "addEntry": { "const": true },
+                  "format": {
+                    "type": "string",
+                    "enum": ["json", "yaml"]
+                  },
+                  "minAppVersionFrom": { "type": "string", "minLength": 1 }
+                }
+              }
+            ]
+          }
+        },
+        "lockfile": {
+          "type": "string",
+          "enum": ["package-lock.json", "pnpm-lock.yaml", "none"]
+        },
+        "prereleaseLabel": {
+          "type": "string",
+          "default": "rc"
+        }
+      }
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "nodeVersion": { "type": "string", "default": "22" },
+        "install": { "type": "string" },
+        "test": { "type": "string" },
+        "build": { "type": "string" },
+        "pack": { "type": "string" },
+        "artifactPaths": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "assets": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "packageWorkflow": { "type": "string" }
+      }
+    }
+  }
+}
