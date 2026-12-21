@@ -134,7 +134,7 @@ Copy the needed files from `templates/` into `.github/workflows/`.
 
 ### Workspace Layout
 
-Each workflow checks out the target repository into the `repo` directory. It checks out `repo-ops` into the `.repo-ops` directory beside `repo`. Each script step runs in the `repo` directory with a `../.repo-ops/scripts/` path. The build workflow prefixes artifact patterns with `repo/` for upload from the workspace root.
+Each workflow checks out the target repository into the `repo` directory. It checks out `repo-ops` into the `.repo-ops` directory beside `repo`. Each workflow sets up Node, then enables Corepack. Corepack activates the package manager in the `packageManager` field. Each script step runs in the `repo` directory with a `../.repo-ops/scripts/` path. The build workflow prefixes artifact patterns with `repo/` for upload from the workspace root.
 
 ### `manual-release.yml`
 

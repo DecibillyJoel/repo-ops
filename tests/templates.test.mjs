@@ -26,6 +26,15 @@ const assertRepoOpsInstall = (text) => {
   assert.match(text, /run:\s*npm ci\b/);
 };
 
+const assertCorepack = (text) => {
+  assert.match(text, /- name:\s*Enable Corepack\s*\n\s*run:\s*corepack enable\b/);
+  const node = text.indexOf("Set up Node");
+  const corepack = text.indexOf("Enable Corepack");
+  assert.notEqual(node, -1, "missing Node setup");
+  assert.notEqual(corepack, -1, "missing Corepack setup");
+  assert.ok(corepack > node, "Corepack must follow Node setup");
+};
+
 const assertScripts = (text, scripts) => {
   for (const script of scripts) {
     assert.ok(
@@ -146,4 +155,10 @@ test("build.yml builds and uploads artifacts when patterns exist", () => {
   assert.match(text, /sed '\/\^\$\/d; s\|\^\|repo\/\|'/);
   assert.match(text, /actions\/upload-artifact@v4/);
   assert.match(text, /if:\s*steps\.[a-zA-Z0-9_-]+\.outputs\.[a-zA-Z0-9_-]+\s*==\s*'true'/);
+});
+
+test("all templates enable Corepack after Node setup", () => {
+  for (const name of ["manual-release.yml", "version.yml", "build.yml"]) {
+    assertCorepack(readTemplate(name));
+  }
 });
