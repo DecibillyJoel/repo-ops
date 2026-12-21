@@ -1,0 +1,135 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const templatesDir = join(import.meta.dirname, "..", "templates");
+const readTemplate = (name) => readFileSync(join(templatesDir, name), "utf8");
+
+const assertRepoOpsCheckout = (text) => {
+  assert.match(text, /repository:\s*DecibillyJoel\/repo-ops/);
+  assert.match(text, /ref:\s*v1\b/);
+  assert.match(text, /path:\s*\.repo-ops\b/);
+};
+
+const assertRepoOpsInstall = (text) => {
+  assert.match(text, /working-directory:\s*\.repo-ops/);
+  assert.match(text, /run:\s*npm ci\b/);
+};
+
+const assertScripts = (text, scripts) => {
+  for (const script of scripts) {
+    assert.ok(
+      text.includes(`.repo-ops/scripts/${script}`),
+      `template must call .repo-ops/scripts/${script}`,
+    );
+  }
+};
+
+const assertInputNames = (text, names) => {
+  for (const name of names) {
+    assert.match(text, new RegExp(`^\\s{6}${name}:`, "m"), `missing input ${name}`);
+  }
+};
+
+const manualScripts = [
+  "version-plan.mjs",
+  "write-version.mjs",
+  "verify-version.mjs",
+  "version-git.mjs",
+  "build.mjs",
+  "create-release.mjs",
+];
+
+test("manual-release.yml checks out repo-ops at v1 and installs it", () => {
+  const text = readTemplate("manual-release.yml");
+  assertRepoOpsCheckout(text);
+  assertRepoOpsInstall(text);
+});
+
+test("manual-release.yml declares the required inputs", () => {
+  const text = readTemplate("manual-release.yml");
+  assertInputNames(text, ["mode", "bump", "prerelease", "prereleaseLabel", "version"]);
+});
+
+test("manual-release.yml calls each shared release script", () => {
+  const text = readTemplate("manual-release.yml");
+  assertScripts(text, manualScripts);
+});
+
+test("manual-release.yml catch-up uses state check and tag repair", () => {
+  const text = readTemplate("manual-release.yml");
+  assert.match(text, /catch-up-state\.mjs/);
+  assert.match(text, /create-tag\.mjs\s+"\$TAG"\s+--repair/);
+});
+
+test("manual-release.yml sets write permission, concurrency, and GITHUB_TOKEN", () => {
+  const text = readTemplate("manual-release.yml");
+  assert.match(text, /permissions:\s*\n\s*contents:\s*write/);
+  assert.match(text, /group:\s*repo-ops-release/);
+  assert.match(text, /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/);
+});
+
+test("version.yml checks out repo-ops at v1 and installs it", () => {
+  const text = readTemplate("version.yml");
+  assertRepoOpsCheckout(text);
+  assertRepoOpsInstall(text);
+});
+
+test("version.yml declares the version inputs and release input", () => {
+  const text = readTemplate("version.yml");
+  assertInputNames(text, [
+    "mode",
+    "bump",
+    "prerelease",
+    "prereleaseLabel",
+    "version",
+    "release",
+  ]);
+});
+
+test("version.yml sets contents and actions write permissions", () => {
+  const text = readTemplate("version.yml");
+  assert.match(text, /permissions:[\s\S]{0,120}contents:\s*write/);
+  assert.match(text, /permissions:[\s\S]{0,120}actions:\s*write/);
+});
+
+test("version.yml calls the shared scripts and dispatches the package workflow", () => {
+  const text = readTemplate("version.yml");
+  assertScripts(text, manualScripts);
+  assert.match(text, /catch-up-state\.mjs/);
+  assert.match(text, /create-tag\.mjs\s+"\$TAG"\s+--repair/);
+  const dispatch = text.indexOf("gh workflow run");
+  assert.notEqual(dispatch, -1, "version.yml must run gh workflow run");
+  assert.match(text, /release\.packageWorkflow/);
+  assert.match(text, /-f\s+"?ref=/);
+  assert.ok(
+    dispatch > text.lastIndexOf("version-git.mjs"),
+    "package dispatch must follow tag creation in bump mode",
+  );
+  assert.ok(
+    dispatch > text.lastIndexOf("create-tag.mjs"),
+    "package dispatch must follow tag creation in catch-up mode",
+  );
+});
+
+test("build.yml checks out repo-ops at v1 and installs it", () => {
+  const text = readTemplate("build.yml");
+  assertRepoOpsCheckout(text);
+  assertRepoOpsInstall(text);
+});
+
+test("build.yml declares the ref input and read-only permissions", () => {
+  const text = readTemplate("build.yml");
+  assertInputNames(text, ["ref"]);
+  assert.match(text, /permissions:\s*\n\s*contents:\s*read/);
+  assert.match(text, /ref:\s*\$\{\{\s*inputs\.ref\s*\}\}/);
+});
+
+test("build.yml builds and uploads artifacts when patterns exist", () => {
+  const text = readTemplate("build.yml");
+  assertScripts(text, ["build.mjs", "assets.mjs"]);
+  assert.match(text, /assets\.mjs\s+--artifacts/);
+  assert.match(text, /actions\/upload-artifact@v4/);
+  assert.match(text, /if:\s*steps\.[a-zA-Z0-9_-]+\.outputs\.[a-zA-Z0-9_-]+\s*==\s*'true'/);
+});
