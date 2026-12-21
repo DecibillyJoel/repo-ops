@@ -157,8 +157,37 @@ test("build.yml builds and uploads artifacts when patterns exist", () => {
   assert.match(text, /assets\.mjs\s+--artifacts/);
   assert.match(text, /working-directory:\s*repo/);
   assert.match(text, /sed '\/\^\$\/d; s\|\^\|repo\/\|'/);
-  assert.match(text, /actions\/upload-artifact@v4/);
+  assert.match(
+    text,
+    /actions\/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4/,
+  );
   assert.match(text, /if:\s*steps\.[a-zA-Z0-9_-]+\.outputs\.[a-zA-Z0-9_-]+\s*==\s*'true'/);
+});
+
+test("all templates pin action references to commit SHAs", () => {
+  for (const name of ["manual-release.yml", "version.yml", "build.yml"]) {
+    const text = readTemplate(name);
+    assert.match(
+      text,
+      /actions\/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4/,
+    );
+    assert.match(
+      text,
+      /actions\/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4/,
+    );
+    assert.doesNotMatch(
+      text,
+      /uses:\s*actions\/[a-zA-Z0-9_-]+@v\d+/,
+      `${name} must not use unpinned action tags`,
+    );
+    for (const match of text.matchAll(/uses:\s*(actions\/[^\s#]+)(\s*#\s*v\d+)?/g)) {
+      assert.match(
+        match[1],
+        /^actions\/[a-zA-Z0-9_-]+@[0-9a-f]{40}$/,
+        `${name} must pin ${match[1]} to a 40-hex commit SHA`,
+      );
+    }
+  }
 });
 
 test("all templates enable Corepack after Node setup", () => {
