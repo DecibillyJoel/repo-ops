@@ -1,8 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-const YAML_PATTERN = /^(\s*version:\s*)\S.*$/m;
-const YAML_READ_PATTERN = /^\s*version:\s*(\S+)\s*$/m;
 
 function fail(message) {
   throw new Error(message);
@@ -85,28 +83,71 @@ function formatOf(entry) {
   fail(`No format for ${entry.path}`);
 }
 
-function readYamlVersion(root, entry) {
-  const text = readText(root, entry.path);
-  const match = YAML_READ_PATTERN.exec(text);
-  if (match === null) {
-    fail(`No version line in ${entry.path}`);
+function yamlField(entry) {
+  return entry.field ?? "version";
+}
+
+function yamlLinePattern(field) {
+  return new RegExp(`^([ \\t]*)${escapeRegExp(field)}:([ \\t]*)(.*?)[ \\t]*$`, "m");
+}
+
+function stripQuotes(value) {
+  if (value.length >= 2) {
+    const quote = value[0];
+    if ((quote === '"' || quote === "'") && value[value.length - 1] === quote) {
+      return value.slice(1, -1);
+    }
   }
-  return match[1];
+  return value;
+}
+
+function readYamlVersion(root, entry) {
+  const field = yamlField(entry);
+  const text = readText(root, entry.path);
+  const match = yamlLinePattern(field).exec(text);
+  if (match === null || match[3] === "") {
+    fail(`No ${field} line in ${entry.path}`);
+  }
+  return stripQuotes(match[3]);
 }
 
 function setYamlVersion(root, entry, version) {
+  const field = yamlField(entry);
   const text = readText(root, entry.path);
-  if (!YAML_PATTERN.test(text)) {
-    fail(`No version line in ${entry.path}`);
+  const pattern = yamlLinePattern(field);
+  const match = pattern.exec(text);
+  if (match === null) {
+    fail(`No ${field} line in ${entry.path}`);
   }
+  const original = match[3];
+  const quote =
+    original.length >= 2 &&
+    (original[0] === '"' || original[0] === "'") &&
+    original[original.length - 1] === original[0]
+      ? original[0]
+      : "";
   writeFileSync(
     join(root, entry.path),
-    text.replace(YAML_PATTERN, (_, prefix) => `${prefix}${version}`),
+    text.replace(pattern, (_, indent, gap) => `${indent}${field}:${gap}${quote}${version}${quote}`),
   );
 }
 
 function pkgbuildField(entry) {
   return entry.field ?? "pkgver";
+}
+
+function resolvedField(entry) {
+  if (entry.field !== undefined) {
+    return entry.field;
+  }
+  const format = formatOf(entry);
+  if (format === "pkgbuild") {
+    return "pkgver";
+  }
+  if (format === "yaml") {
+    return "version";
+  }
+  return undefined;
 }
 
 function readPkgbuildVersion(root, entry) {
@@ -200,7 +241,7 @@ export function readFieldVersions({ root = process.cwd(), config } = {}) {
     }
     entries.push({
       path: entry.path,
-      field: entry.field,
+      field: resolvedField(entry),
       version: readEntryVersion(root, entry),
     });
   }
@@ -231,12 +272,27 @@ export function verifyVersionMatches({ root = process.cwd(), config, version } =
   }
 }
 
+function readIfExists(path) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+}
+
 export function writeVersionFiles({ root = process.cwd(), config, version } = {}) {
   checkVersion(version);
-  const changed = [];
+  const changed = new Set();
   for (const entry of fieldsOf(config)) {
+    const path = join(root, entry.path);
+    const before = readIfExists(path);
     applyEntry(root, entry, version);
-    changed.push(entry.path);
+    if (before !== readIfExists(path)) {
+      changed.add(entry.path);
+    }
   }
-  return changed;
+  return [...changed];
 }

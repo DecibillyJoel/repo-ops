@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,8 +15,17 @@ import { join } from "node:path";
 import { loadConfig } from "../scripts/config.mjs";
 import { createRelease } from "../scripts/create-release.mjs";
 
+const tempDirs = [];
+
+test.after(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const repo = (files = {}) => {
   const root = mkdtempSync(join(tmpdir(), "repo-ops-create-release-"));
+  tempDirs.push(root);
   for (const [path, body] of Object.entries(files)) {
     mkdirSync(join(root, path, ".."), { recursive: true });
     writeFileSync(join(root, path), body);
@@ -218,6 +228,41 @@ test("env option selects the gh command for view and create", () => {
   const calls = ghCalls(root);
   assert.equal(calls[0], "release view v1.0.0");
   assert.ok(calls[1].startsWith("release create v1.0.0 "));
+});
+
+test("env option merges with the process environment", () => {
+  const root = repo();
+  const bin = stubGh(root);
+  withPath(bin, () => {
+    createRelease({ root, config: semverConfig(), tag: "v1.0.0", env: { CUSTOM_FLAG: "1" } });
+  });
+  const calls = ghCalls(root);
+  assert.equal(calls[0], "release view v1.0.0");
+  assert.ok(calls[1].startsWith("release create v1.0.0 "));
+});
+
+test("an unparseable tag fails when version is omitted", () => {
+  const root = repo();
+  const bin = stubGh(root);
+  withPath(bin, () => {
+    assert.throws(
+      () => createRelease({ root, config: semverConfig(), tag: "release-1.0.0" }),
+      /Cannot recover the version/,
+    );
+  });
+  assert.equal(ghCalls(root).some((line) => line.startsWith("release create ")), false);
+});
+
+test("create-release CLI rejects an explicit empty title", () => {
+  const root = repo();
+  const script = join(import.meta.dirname, "..", "scripts", "create-release.mjs");
+  const result = spawnSync(
+    process.execPath,
+    [script, "v1.0.0", "--title", ""],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /--title must not be empty/);
 });
 
 test("create-release CLI accepts tag, version, notes file, and title", () => {

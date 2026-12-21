@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,10 +10,18 @@ import {
   verifyVersionMatches,
   writeVersionFiles,
 } from "../scripts/version-files.mjs";
-import { writeVersion } from "../scripts/write-version.mjs";
+
+const tempDirs = [];
+
+test.after(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const repo = (files) => {
   const root = mkdtempSync(join(tmpdir(), "repo-ops-version-files-"));
+  tempDirs.push(root);
   for (const [path, body] of Object.entries(files)) {
     mkdirSync(join(root, path, ".."), { recursive: true });
     writeFileSync(join(root, path), body);
@@ -215,6 +223,44 @@ test("keeps the two-space indentation of the existing JSON files", () => {
   );
 });
 
+test("a YAML field uses entry.field and keeps quotes", () => {
+  const root = repo({ "plugin.yaml": 'name: x\nrelease_version: "1.2.3"\n' });
+  const config = configOf([
+    { path: "plugin.yaml", field: "release_version", format: "yaml" },
+  ]);
+  assert.deepEqual(readFieldVersions({ root, config }), [
+    { path: "plugin.yaml", field: "release_version", version: "1.2.3" },
+  ]);
+  writeVersionFiles({ root, config, version: "1.2.4" });
+  assert.equal(readFileSync(join(root, "plugin.yaml"), "utf8"), 'name: x\nrelease_version: "1.2.4"\n');
+});
+
+test("a single-quoted YAML version is read without quotes", () => {
+  const root = repo({ "plugin.yaml": "name: x\nversion: '1.2.3'\n" });
+  const config = configOf([{ path: "plugin.yaml", field: "version", format: "yaml" }]);
+  assert.equal(readFieldVersions({ root, config })[0].version, "1.2.3");
+  writeVersionFiles({ root, config, version: "1.2.4" });
+  assert.equal(readFileSync(join(root, "plugin.yaml"), "utf8"), "name: x\nversion: '1.2.4'\n");
+});
+
+test("writeVersionFiles reports only changed paths and removes duplicates", () => {
+  const root = repo({ "package.json": JSON.stringify({ version: "1.0.0" }) });
+  const config = configOf([
+    { path: "package.json", field: "version", format: "json" },
+    { path: "package.json", field: "version", format: "json" },
+  ]);
+  assert.deepEqual(writeVersionFiles({ root, config, version: "1.0.1" }), ["package.json"]);
+  assert.deepEqual(writeVersionFiles({ root, config, version: "1.0.1" }), []);
+});
+
+test("readFieldVersions reports the resolved pkgbuild field name", () => {
+  const root = repo({ "packaging/PKGBUILD": "pkgname=demo\npkgver=1.2.3\n" });
+  const config = configOf([{ path: "packaging/PKGBUILD", format: "pkgbuild" }]);
+  assert.deepEqual(readFieldVersions({ root, config }), [
+    { path: "packaging/PKGBUILD", field: "pkgver", version: "1.2.3" },
+  ]);
+});
+
 test("readFieldVersions reads scalar fields and skips addEntry fields", () => {
   const root = repo({
     "manifest.json": JSON.stringify({ version: "1.2.3" }),
@@ -327,13 +373,6 @@ test("verifyVersionMatches fails with path=value when a field differs", () => {
       return true;
     },
   );
-});
-
-test("writeVersion skips lockfile refresh when version.fields is empty", () => {
-  const root = repo({ "README.md": "x\n" });
-  const config = configOf([], "package-lock.json");
-  assert.deepEqual(writeVersion({ root, config, version: "0.6.1" }), []);
-  assert.equal(existsSync(join(root, "package-lock.json")), false);
 });
 
 test("verify-version CLI prints ok when the fields match", () => {

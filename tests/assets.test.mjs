@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -34,8 +34,17 @@ test("buildArtifactPatterns returns build.artifactPaths", () => {
   assert.deepEqual(buildArtifactPatterns(config), ["dist/**", "README.md"]);
 });
 
+const tempDirs = [];
+
+test.after(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const repo = (config) => {
   const root = mkdtempSync(join(tmpdir(), "repo-ops-assets-"));
+  tempDirs.push(root);
   mkdirSync(join(root, ".github"), { recursive: true });
   writeFileSync(join(root, ".github", "repo-release.json"), JSON.stringify(config));
   return root;

@@ -5,7 +5,11 @@ function fail(message) {
 }
 
 export function runGh(args, { root = process.cwd(), allowFail = false, env = process.env } = {}) {
-  const result = spawnSync("gh", args, { cwd: root, encoding: "utf8", env });
+  const result = spawnSync("gh", args, {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
   if (result.error) {
     fail(`Cannot run gh: ${result.error.message}`);
   }
@@ -36,6 +40,7 @@ export function hasRelease(tag, { root = process.cwd(), env = process.env } = {}
   return result.status === 0;
 }
 
+// The optional root supports callers that work outside the process directory.
 export function releaseTarget(tag, { root = process.cwd() } = {}) {
   const result = runGh(["release", "view", tag, "--json", "targetCommitish"], { root });
   let parsed;

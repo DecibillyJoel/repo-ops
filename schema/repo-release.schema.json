@@ -5,7 +5,7 @@
   "description": "The .github/repo-release.json file that the shared release scripts read in each repository.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["tagFormat", "version", "build", "release"],
+  "required": ["tagFormat", "version"],
   "properties": {
     "tagFormat": {
       "type": "string",
@@ -14,7 +14,7 @@
     "version": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["fields", "lockfile"],
+      "required": ["lockfile"],
       "properties": {
         "kind": {
           "type": "string",

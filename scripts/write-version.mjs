@@ -7,7 +7,7 @@ const USAGE = "Usage: write-version.mjs <version>";
 
 export function writeVersion({ root = process.cwd(), config, version } = {}) {
   const changed = writeVersionFiles({ root, config, version });
-  const fields = config?.version?.fields ?? [];
+  const fields = Array.isArray(config?.version?.fields) ? config.version.fields : [];
   if (fields.length > 0) {
     refreshLockfile({ root, config });
   }

@@ -92,6 +92,9 @@ function parseArgs(argv) {
       if (value === undefined) {
         fail(`${arg} requires a value`);
       }
+      if (arg === "--title" && value === "") {
+        fail("--title must not be empty");
+      }
       if (arg === "--version") {
         options.version = value;
       } else if (arg === "--notes-file") {

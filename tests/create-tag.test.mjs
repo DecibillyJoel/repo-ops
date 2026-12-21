@@ -1,10 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTag } from "../scripts/create-tag.mjs";
+
+const tempDirs = [];
+
+test.after(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const git = (root, args, { allowFail = false } = {}) => {
   const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
@@ -16,6 +24,7 @@ const git = (root, args, { allowFail = false } = {}) => {
 
 const setup = () => {
   const base = mkdtempSync(join(tmpdir(), "repo-ops-create-tag-"));
+  tempDirs.push(base);
   const origin = join(base, "origin.git");
   const root = join(base, "work");
   mkdirSync(origin);
@@ -111,6 +120,17 @@ test("repair falls back to HEAD when the release target does not resolve", () =>
   const { root, origin } = setup();
   const head = git(root, ["rev-parse", "HEAD"]).stdout.trim();
   const bin = stubGh(root, { release: "v1.0.0", target: "missing-ref" });
+  const result = withPath(bin, () =>
+    createTag({ root, tag: "v1.0.0", repair: true }),
+  );
+  assert.deepEqual(result, { commit: head });
+  assert.equal(originTag(origin, "v1.0.0"), head);
+});
+
+test("repair without an existing release tags HEAD", () => {
+  const { root, origin } = setup();
+  const head = git(root, ["rev-parse", "HEAD"]).stdout.trim();
+  const bin = stubGh(root);
   const result = withPath(bin, () =>
     createTag({ root, tag: "v1.0.0", repair: true }),
   );

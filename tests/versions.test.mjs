@@ -36,6 +36,9 @@ test("parses configured tags and ignores nonmatching tags", () => {
   assert.equal(parseConfiguredTag("v{version}", "vnot-a-version"), null);
   assert.equal(parseConfiguredTag("{version}", "v1.2.3"), null);
   assert.equal(parseConfiguredTag("app-{version}", "app-2.0.0"), "2.0.0");
+  assert.equal(parseConfiguredTag("v1", "v1"), null);
+  assert.equal(parseConfiguredTag("v{version}{version}", "v1.0.0"), null);
+  assert.equal(parseConfiguredTag("v{version}", null), null);
 });
 
 test("recognizes and parses fork versions", () => {
@@ -56,6 +59,15 @@ test("collects known semver versions from fields, tags, and releases", () => {
     fieldVersions: ["0.1.0", "0.2.0"],
   });
   assert.deepEqual(known, ["0.1.0", "0.1.5", "0.2.0-rc.1", "0.2.0"]);
+});
+
+test("collects release objects that have a tag_name key", () => {
+  const known = collectKnownVersions({
+    config: semverConfig,
+    tags: [],
+    releases: [{ tag_name: "v0.1.5" }, { tag_name: 7 }],
+  });
+  assert.deepEqual(known, ["0.1.5"]);
 });
 
 test("ignores releases when GitHub releases are disabled", () => {
@@ -135,6 +147,69 @@ test("fork bumps from the highest known fork version", () => {
     version: "3.0.0-fork.1",
     tag: "v3.0.0-fork.1",
   });
+});
+
+test("rejects a prerelease label with bad characters", () => {
+  assert.throws(
+    () =>
+      calculateCandidate({
+        config: semverConfig,
+        known: ["1.0.0"],
+        bump: "minor",
+        prerelease: true,
+        prereleaseLabel: "bad label",
+      }),
+    /label/i,
+  );
+  assert.throws(
+    () =>
+      calculateCandidate({
+        config: semverConfig,
+        known: ["1.0.0"],
+        bump: "minor",
+        prerelease: true,
+        prereleaseLabel: "rc_1",
+      }),
+    /label/i,
+  );
+  assert.deepEqual(
+    calculateCandidate({
+      config: semverConfig,
+      known: ["1.0.0"],
+      bump: "minor",
+      prerelease: true,
+      prereleaseLabel: "beta.preview",
+    }),
+    { version: "1.1.0-beta.preview.1", tag: "v1.1.0-beta.preview.1" },
+  );
+});
+
+test("a missing prerelease label uses the default", () => {
+  const noLabel = validateConfig({
+    tagFormat: "v{version}",
+    version: { kind: "semver", fields: [], lockfile: "none", prereleaseLabel: "" },
+    release: { enabled: true },
+  });
+  assert.deepEqual(
+    calculateCandidate({ config: noLabel, known: ["1.0.0"], bump: "minor", prerelease: true }),
+    { version: "1.1.0-rc.1", tag: "v1.1.0-rc.1" },
+  );
+});
+
+test("an unknown version kind fails with a clear error", () => {
+  const badConfig = {
+    tagFormat: "v{version}",
+    version: { kind: "calendar", fields: [], lockfile: "none", prereleaseLabel: "rc" },
+    release: { enabled: true },
+  };
+  assert.throws(
+    () => collectKnownVersions({ config: badConfig }),
+    /version\.kind must be one of/,
+  );
+  assert.throws(
+    () => calculateCandidate({ config: badConfig, known: [], bump: "patch" }),
+    /version\.kind must be one of/,
+  );
 });
 
 test("fork bumps use the highest fork base when several bases are known", () => {

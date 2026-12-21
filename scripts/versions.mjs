@@ -1,4 +1,5 @@
 import semver from "semver";
+import { DEFAULT_PRERELEASE_LABEL } from "./config.mjs";
 
 const SEMVER_PATTERN =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -8,6 +9,13 @@ const BUMPS = {
   semver: ["patch", "minor", "major", "explicit"],
   fork: ["fork", "patch", "minor", "major", "explicit"],
 };
+const PRERELEASE_LABEL_PATTERN = /^[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$/;
+
+function checkKind(kind) {
+  if (!Object.hasOwn(BUMPS, kind)) {
+    fail(`version.kind must be one of ${Object.keys(BUMPS).join(", ")}, got ${JSON.stringify(kind)}`);
+  }
+}
 
 function fail(message) {
   throw new Error(message);
@@ -86,6 +94,7 @@ export function collectKnownVersions({
   fieldVersions = [],
 }) {
   const kind = config.version.kind;
+  checkKind(kind);
   const releaseEnabled = config.release?.enabled !== false;
   const candidates = [...fieldVersions];
 
@@ -97,6 +106,7 @@ export function collectKnownVersions({
   }
 
   if (releaseEnabled) {
+    // A repository with release.enabled false has no GitHub releases to count.
     for (const release of releases) {
       const name = typeof release === "string" ? release : release?.tag_name;
       if (typeof name !== "string") {
@@ -130,10 +140,12 @@ export function calculateCandidate({
   version = "",
 }) {
   const kind = config.version.kind;
+  checkKind(kind);
   const requestedBump = bump === undefined || bump === null || bump === "" ? "default" : bump;
   const resolvedBump =
     requestedBump === "default" ? (kind === "fork" ? "fork" : "patch") : requestedBump;
-  const label = prereleaseLabel || config.version.prereleaseLabel || "rc";
+  const label =
+    prereleaseLabel || config.version.prereleaseLabel || DEFAULT_PRERELEASE_LABEL;
 
   if (resolvedBump === "explicit") {
     if (!version) {
@@ -175,6 +187,9 @@ export function calculateCandidate({
       const base = stable.length > 0 ? highestVersion(stable) : "0.0.0";
       const next = semver.inc(base, resolvedBump);
       if (prerelease) {
+        if (!PRERELEASE_LABEL_PATTERN.test(label)) {
+          fail(`Prerelease label ${JSON.stringify(label)} is not valid`);
+        }
         const pattern = new RegExp(
           `^${escapeRegExp(next)}-${escapeRegExp(label)}\\.(\\d+)$`,
         );
@@ -211,6 +226,9 @@ export function calculateCandidate({
     }
   }
 
+  if (!isValidVersion(candidate)) {
+    fail(`Candidate version ${JSON.stringify(candidate)} is not valid`);
+  }
   checkOutranksKnown(candidate, knownVersions);
 
   return {

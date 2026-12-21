@@ -29,6 +29,11 @@ function tagExists(root, tag) {
     .includes(tag);
 }
 
+function tagExistsRemotely(root, tag) {
+  const result = git(root, ["ls-remote", "--tags", "origin", `refs/tags/${tag}`]);
+  return result.stdout.trim() !== "";
+}
+
 export function commitAndTag({
   root = process.cwd(),
   tag,
@@ -40,6 +45,9 @@ export function commitAndTag({
   }
   if (tagExists(root, tag)) {
     fail(`Tag ${tag} already exists`);
+  }
+  if (tagExistsRemotely(root, tag)) {
+    fail(`Tag ${tag} already exists on origin`);
   }
 
   git(root, ["add", "-u"]);
@@ -69,7 +77,7 @@ export function commitAndTag({
   return { committed, tag };
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const options = { tag: "", version: "", message: "" };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];

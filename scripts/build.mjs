@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { loadConfig } from "./config.mjs";
 
 const STEPS = ["install", "test", "build", "pack"];
+const USAGE = "Usage: build.mjs";
 
 function fail(message) {
   throw new Error(message);
@@ -33,8 +34,11 @@ export function runBuild({ root = process.cwd(), config } = {}) {
   }
 }
 
-function main() {
+function main(argv) {
   try {
+    if (argv.length > 0) {
+      fail(USAGE);
+    }
     runBuild({ root: process.cwd() });
   } catch (error) {
     console.error(error.message);
@@ -43,5 +47,5 @@ function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main();
+  main(process.argv.slice(2));
 }

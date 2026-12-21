@@ -1,10 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { catchUpState } from "../scripts/catch-up-state.mjs";
+import { validateConfig } from "../scripts/config.mjs";
+
+const tempDirs = [];
+
+test.after(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const git = (root, args) => {
   const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
@@ -14,6 +23,7 @@ const git = (root, args) => {
 
 const repo = (files = {}) => {
   const root = mkdtempSync(join(tmpdir(), "repo-ops-catch-up-state-"));
+  tempDirs.push(root);
   for (const [path, body] of Object.entries(files)) {
     mkdirSync(join(root, path, ".."), { recursive: true });
     writeFileSync(join(root, path), body);
@@ -150,6 +160,27 @@ test("release disabled lists only create-tag and does not call gh", () => {
       tagExists: true,
       releaseExists: false,
       actions: [],
+    });
+  });
+  assert.equal(existsSync(marker), false);
+});
+
+test("a config without a release section matches the config default", () => {
+  const root = initRepo();
+  const marker = join(root, "gh-called");
+  const bin = stubGh(root, [], { log: marker });
+  const config = validateConfig({
+    tagFormat: "v{version}",
+    version: { fields: [], lockfile: "none" },
+  });
+  assert.equal(config.release.enabled, false);
+  withPath(bin, () => {
+    assert.deepEqual(catchUpState({ root, config, version: "1.2.3" }), {
+      version: "1.2.3",
+      tag: "v1.2.3",
+      tagExists: false,
+      releaseExists: false,
+      actions: ["create-tag"],
     });
   });
   assert.equal(existsSync(marker), false);

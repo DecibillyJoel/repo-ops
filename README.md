@@ -63,7 +63,9 @@ Version field entries have these rules:
 
 - An entry has `path` and `field`. The script writes the version to that field.
 - The `format` value is `json`, `yaml`, or `pkgbuild`. The script infers the format from the path when `format` is absent.
-- An entry with `addEntry: true` adds a key for the version to a JSON file. `minAppVersionFrom` selects the file that provides `minAppVersion`. The default is `manifest.json`.
+- An entry with `addEntry: true` adds a key for the version to a JSON file. It has no `field` key. `minAppVersionFrom` selects the file that provides `minAppVersion`. The default is `manifest.json`.
+
+`scripts/config.mjs` rejects an invalid section or a bad key with a clear error. The workflow templates stop on that error before they run any release step.
 
 When version fields exist, they must match before a catch-up or release. A mismatch fails and lists each path and value.
 

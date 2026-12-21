@@ -1,13 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { planVersion } from "../scripts/version-plan.mjs";
 
+const tempDirs = [];
+
+test.after(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const repo = (files = {}) => {
   const root = mkdtempSync(join(tmpdir(), "repo-ops-version-plan-"));
+  tempDirs.push(root);
   for (const [path, body] of Object.entries(files)) {
     mkdirSync(join(root, path, ".."), { recursive: true });
     writeFileSync(join(root, path), body);
@@ -42,7 +51,7 @@ const stubGh = (root, releases) => {
   const body = JSON.stringify(releases);
   writeFileSync(
     gh,
-    `#!/bin/sh\nprintf '%s\\n' '${body}'\n`,
+    `#!/bin/sh\ncat <<'EOF'\n${body}\nEOF\n`,
   );
   chmodSync(gh, 0o755);
   return bin;

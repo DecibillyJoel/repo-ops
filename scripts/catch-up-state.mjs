@@ -4,8 +4,6 @@ import { hasRelease, hasTag } from "./github.mjs";
 import { requireAgreedVersion } from "./version-files.mjs";
 import { calculateCandidate, formatTag } from "./versions.mjs";
 
-const USAGE = "Usage: catch-up-state.mjs [--version <version>]";
-
 function fail(message) {
   throw new Error(message);
 }
@@ -36,6 +34,7 @@ export function catchUpState({ root = process.cwd(), config, version = "" } = {}
 
   const tag = formatTag(resolvedConfig.tagFormat, resolvedVersion);
   const tagExists = hasTag(root, tag);
+  // A loaded config always carries a boolean release.enabled value.
   const releaseEnabled = resolvedConfig.release?.enabled !== false;
   const releaseExists = releaseEnabled ? hasRelease(tag, { root }) : false;
 

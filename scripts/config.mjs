@@ -7,6 +7,7 @@ export const CONFIG_PATHS = [".github/repo-release.json", ".github/fork-release.
 const KINDS = ["semver", "fork"];
 const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "none"];
 const FORMATS = ["json", "yaml", "pkgbuild"];
+export const DEFAULT_PRERELEASE_LABEL = "rc";
 
 function fail(message) {
   throw new Error(message);
@@ -120,9 +121,6 @@ function checkVersionFields(versionFields) {
       if (entry.field === "") {
         fail(`${name}.field must be a non-empty string`);
       }
-      if (entry.addEntry !== undefined) {
-        fail(`${name} must have exactly one of field and addEntry`);
-      }
       return { path: entry.path, field: entry.field, format };
     }
     if (entry.addEntry !== true) {
@@ -193,7 +191,7 @@ export function validateConfig(raw, { legacy = false } = {}) {
   }
 
   const prereleaseLabel = checkString(
-    newVersion.prereleaseLabel ?? "rc",
+    newVersion.prereleaseLabel ?? DEFAULT_PRERELEASE_LABEL,
     "version.prereleaseLabel",
   );
   const fields = checkVersionFields(
@@ -216,7 +214,9 @@ export function validateConfig(raw, { legacy = false } = {}) {
 
   const legacyAssets = legacy ? raw.assets : undefined;
   const newRelease = checkSection(raw.release, "release");
-  const rawAssetsExists = legacyAssets !== undefined || newRelease.assets !== undefined;
+  const rawAssetsExists = legacy
+    ? legacyAssets !== undefined
+    : newRelease.assets !== undefined;
   const enabledDefault = rawAssetsExists || kind === "fork";
   const release = checkRelease(
     legacy ? { ...newRelease, assets: legacyAssets ?? [] } : newRelease,
@@ -253,7 +253,7 @@ export function loadConfig(root = process.cwd()) {
     const legacy = relative === ".github/fork-release.json";
     return validateConfig(JSON.parse(text), { legacy });
   }
-  fail(`No config file found. Expected one of ${CONFIG_PATHS.join(", ")} in ${root}`);
+  fail(`Cannot find a config file in ${root}. Add one of ${CONFIG_PATHS.join(", ")}.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

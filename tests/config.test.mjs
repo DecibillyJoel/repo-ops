@@ -1,9 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, validateConfig } from "../scripts/config.mjs";
+
+const tempDirs = [];
+const makeTemp = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+};
+
+test.after(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const legacyBase = {
   upstream: "owner/repo",
@@ -135,6 +148,58 @@ test("maps yaml format and resolves minAppVersionFrom", () => {
   assert.equal(config.version.fields[3].minAppVersionFrom, "public/manifest.json");
 });
 
+test("resolves minAppVersionFrom to manifest.json when no manifest field exists", () => {
+  const config = validateConfig({
+    ...newBase,
+    version: {
+      ...newBase.version,
+      fields: [{ path: "versions.json", addEntry: true }],
+    },
+  });
+  assert.equal(config.version.fields[0].minAppVersionFrom, "manifest.json");
+});
+
+test("legacy release.enabled ignores release.assets when assets is absent", () => {
+  const config = validateConfig(
+    {
+      ...legacyBase,
+      kind: "semver",
+      assets: undefined,
+      release: { assets: ["main.js"] },
+    },
+    { legacy: true },
+  );
+  assert.equal(config.release.enabled, false);
+  assert.deepEqual(config.release.assets, []);
+});
+
+test("defaults release.enabled from assets or fork kind", () => {
+  const minimal = validateConfig({
+    tagFormat: "v{version}",
+    version: { fields: [], lockfile: "none" },
+  });
+  assert.equal(minimal.release.enabled, false);
+  const withAssets = validateConfig({
+    tagFormat: "v{version}",
+    version: { fields: [], lockfile: "none" },
+    release: { assets: ["main.js"] },
+  });
+  assert.equal(withAssets.release.enabled, true);
+  const fork = validateConfig(
+    { ...legacyBase, assets: undefined },
+    { legacy: true },
+  );
+  assert.equal(fork.release.enabled, true);
+});
+
+test("the schema allows absent build, release, and version fields", () => {
+  const schema = JSON.parse(
+    readFileSync(join(import.meta.dirname, "..", "schema", "repo-release.schema.json"), "utf8"),
+  );
+  assert.deepEqual(schema.required, ["tagFormat", "version"]);
+  assert.deepEqual(schema.properties.version.required, ["lockfile"]);
+});
+
 test("names tagFormat in the error for a bad tagFormat", () => {
   assert.throws(() => validateConfig({ ...newBase, tagFormat: "v{version}-{version}" }), /tagFormat/);
   assert.throws(() => validateConfig({ ...newBase, tagFormat: "v1" }), /tagFormat/);
@@ -256,7 +321,7 @@ test("names release in the error for a non-object release", () => {
 });
 
 test("loadConfig prefers repo-release.json over fork-release.json", () => {
-  const root = mkdtempSync(join(tmpdir(), "repo-ops-config-"));
+  const root = makeTemp("repo-ops-config-");
   writeConfig(root, "fork-release.json", legacyBase);
   writeConfig(root, "repo-release.json", newBase);
   const config = loadConfig(root);
@@ -265,7 +330,7 @@ test("loadConfig prefers repo-release.json over fork-release.json", () => {
 });
 
 test("loadConfig reads fork-release.json as a legacy config", () => {
-  const root = mkdtempSync(join(tmpdir(), "repo-ops-config-"));
+  const root = makeTemp("repo-ops-config-");
   writeConfig(root, "fork-release.json", legacyBase);
   const config = loadConfig(root);
   assert.equal(config.version.kind, "fork");
@@ -273,6 +338,6 @@ test("loadConfig reads fork-release.json as a legacy config", () => {
 });
 
 test("loadConfig fails when no config file exists", () => {
-  const root = mkdtempSync(join(tmpdir(), "repo-ops-config-"));
-  assert.throws(() => loadConfig(root), /config/);
+  const root = makeTemp("repo-ops-config-");
+  assert.throws(() => loadConfig(root), /Cannot find a config file/);
 });

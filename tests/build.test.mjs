@@ -1,12 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runBuild } from "../scripts/build.mjs";
 
-const repo = () => mkdtempSync(join(tmpdir(), "repo-ops-build-"));
+const tempDirs = [];
+
+test.after(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const repo = () => {
+  const root = mkdtempSync(join(tmpdir(), "repo-ops-build-"));
+  tempDirs.push(root);
+  return root;
+};
 
 const configWith = ({ install = "", test: testCommand = "", build = "", pack = "" }) => ({
   build: {
@@ -82,6 +94,17 @@ test("build CLI runs the configured commands", () => {
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(order(root), "install\ntest\n");
+});
+
+test("build CLI rejects unexpected positional arguments", () => {
+  const root = repoWithConfig({ test: "echo test >> order.log" });
+  const script = join(import.meta.dirname, "..", "scripts", "build.mjs");
+  const result = spawnSync(process.execPath, [script, "extra"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Usage: build\.mjs/);
 });
 
 test("build CLI exits 1 when a command fails", () => {
