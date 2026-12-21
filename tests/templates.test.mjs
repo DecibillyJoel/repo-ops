@@ -131,6 +131,10 @@ test("version.yml calls the shared scripts and dispatches the package workflow",
     dispatch > text.lastIndexOf("create-tag.mjs"),
     "package dispatch must follow tag creation in catch-up mode",
   );
+  const stepStart = text.lastIndexOf("- name: Start package workflow", dispatch);
+  assert.notEqual(stepStart, -1, "missing Start package workflow step");
+  const step = text.slice(stepStart, dispatch);
+  assert.match(step, /working-directory:\s*repo\b/);
 });
 
 test("build.yml checks out target repo and repo-ops as siblings", () => {
