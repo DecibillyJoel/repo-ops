@@ -1,0 +1,80 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { commitAndTag } from "../scripts/version-git.mjs";
+
+const git = (root, args, { allowFail = false } = {}) => {
+  const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  if (!allowFail) {
+    assert.equal(result.status, 0, result.stderr);
+  }
+  return result;
+};
+
+const setup = () => {
+  const base = mkdtempSync(join(tmpdir(), "repo-ops-version-git-"));
+  const origin = join(base, "origin.git");
+  const root = join(base, "work");
+  mkdirSync(origin);
+  mkdirSync(root);
+  git(origin, ["init", "-q", "--bare", "-b", "main"]);
+  git(root, ["init", "-q", "-b", "main"]);
+  git(root, ["config", "user.name", "Test"]);
+  git(root, ["config", "user.email", "test@example.com"]);
+  writeFileSync(join(root, "file.txt"), "one\n");
+  git(root, ["add", "-A"]);
+  git(root, ["commit", "-q", "-m", "init"]);
+  git(root, ["remote", "add", "origin", origin]);
+  git(root, ["push", "-q", "origin", "main"]);
+  return { root, origin };
+};
+
+const originHead = (origin, branch) =>
+  git(origin, ["rev-parse", `refs/heads/${branch}`]).stdout.trim();
+
+const originTag = (origin, tag) =>
+  git(origin, ["rev-parse", `refs/tags/${tag}`]).stdout.trim();
+
+test("with changes, commitAndTag commits and pushes the branch and tag", () => {
+  const { root, origin } = setup();
+  const before = originHead(origin, "main");
+  writeFileSync(join(root, "file.txt"), "two\n");
+  const result = commitAndTag({
+    root,
+    tag: "v1.0.0",
+    version: "1.0.0",
+    message: "Release 1.0.0",
+  });
+  assert.deepEqual(result, { committed: true, tag: "v1.0.0" });
+  const localHead = git(root, ["rev-parse", "HEAD"]).stdout.trim();
+  assert.notEqual(localHead, before);
+  assert.equal(originHead(origin, "main"), localHead);
+  assert.equal(originTag(origin, "v1.0.0"), localHead);
+  assert.equal(
+    git(origin, ["show", "main:file.txt"]).stdout,
+    "two\n",
+  );
+});
+
+test("with no changes, commitAndTag skips the commit and branch push but pushes the tag", () => {
+  const { root, origin } = setup();
+  const before = originHead(origin, "main");
+  const result = commitAndTag({ root, tag: "v1.0.1", version: "1.0.1" });
+  assert.deepEqual(result, { committed: false, tag: "v1.0.1" });
+  assert.equal(originHead(origin, "main"), before);
+  assert.equal(originTag(origin, "v1.0.1"), before);
+  assert.equal(git(root, ["rev-parse", "HEAD"]).stdout.trim(), before);
+});
+
+test("an existing tag fails before any push", () => {
+  const { root, origin } = setup();
+  const before = originHead(origin, "main");
+  git(root, ["tag", "v2.0.0"]);
+  writeFileSync(join(root, "file.txt"), "three\n");
+  assert.throws(() => commitAndTag({ root, tag: "v2.0.0", version: "2.0.0" }), /already exists/i);
+  assert.equal(originHead(origin, "main"), before);
+  assert.equal(git(root, ["rev-parse", "HEAD"]).stdout.trim(), before);
+});
