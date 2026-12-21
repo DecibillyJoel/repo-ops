@@ -132,6 +132,10 @@ When known versions include `2.3.1-fork.4` and `2.4.0-fork.1`, the base is `2.4.
 
 Copy the needed files from `templates/` into `.github/workflows/`.
 
+### Workspace Layout
+
+Each workflow checks out the target repository into the `repo` directory. It checks out `repo-ops` into the `.repo-ops` directory beside `repo`. Each script step runs in the `repo` directory with a `../.repo-ops/scripts/` path. The build workflow prefixes artifact patterns with `repo/` for upload from the workspace root.
+
 ### `manual-release.yml`
 
 Inputs:

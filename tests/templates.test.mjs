@@ -6,6 +6,15 @@ import { join } from "node:path";
 const templatesDir = join(import.meta.dirname, "..", "templates");
 const readTemplate = (name) => readFileSync(join(templatesDir, name), "utf8");
 
+const assertTargetRepoCheckout = (text) => {
+  const start = text.indexOf("Check out repository");
+  const end = text.indexOf("Check out repo-ops");
+  assert.notEqual(start, -1, "missing target repository checkout");
+  assert.notEqual(end, -1, "missing repo-ops checkout");
+  const block = text.slice(start, end);
+  assert.match(block, /path:\s*repo\b/);
+};
+
 const assertRepoOpsCheckout = (text) => {
   assert.match(text, /repository:\s*DecibillyJoel\/repo-ops/);
   assert.match(text, /ref:\s*v1\b/);
@@ -20,8 +29,8 @@ const assertRepoOpsInstall = (text) => {
 const assertScripts = (text, scripts) => {
   for (const script of scripts) {
     assert.ok(
-      text.includes(`.repo-ops/scripts/${script}`),
-      `template must call .repo-ops/scripts/${script}`,
+      text.includes(`../.repo-ops/scripts/${script}`),
+      `template must call ../.repo-ops/scripts/${script}`,
     );
   }
 };
@@ -41,8 +50,9 @@ const manualScripts = [
   "create-release.mjs",
 ];
 
-test("manual-release.yml checks out repo-ops at v1 and installs it", () => {
+test("manual-release.yml checks out target repo and repo-ops as siblings", () => {
   const text = readTemplate("manual-release.yml");
+  assertTargetRepoCheckout(text);
   assertRepoOpsCheckout(text);
   assertRepoOpsInstall(text);
 });
@@ -70,8 +80,9 @@ test("manual-release.yml sets write permission, concurrency, and GITHUB_TOKEN", 
   assert.match(text, /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/);
 });
 
-test("version.yml checks out repo-ops at v1 and installs it", () => {
+test("version.yml checks out target repo and repo-ops as siblings", () => {
   const text = readTemplate("version.yml");
+  assertTargetRepoCheckout(text);
   assertRepoOpsCheckout(text);
   assertRepoOpsInstall(text);
 });
@@ -113,8 +124,9 @@ test("version.yml calls the shared scripts and dispatches the package workflow",
   );
 });
 
-test("build.yml checks out repo-ops at v1 and installs it", () => {
+test("build.yml checks out target repo and repo-ops as siblings", () => {
   const text = readTemplate("build.yml");
+  assertTargetRepoCheckout(text);
   assertRepoOpsCheckout(text);
   assertRepoOpsInstall(text);
 });
@@ -130,6 +142,8 @@ test("build.yml builds and uploads artifacts when patterns exist", () => {
   const text = readTemplate("build.yml");
   assertScripts(text, ["build.mjs", "assets.mjs"]);
   assert.match(text, /assets\.mjs\s+--artifacts/);
+  assert.match(text, /working-directory:\s*repo/);
+  assert.match(text, /sed '\/\^\$\/d; s\|\^\|repo\/\|'/);
   assert.match(text, /actions\/upload-artifact@v4/);
   assert.match(text, /if:\s*steps\.[a-zA-Z0-9_-]+\.outputs\.[a-zA-Z0-9_-]+\s*==\s*'true'/);
 });
