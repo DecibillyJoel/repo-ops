@@ -196,6 +196,15 @@ test("empty fields require an explicit version of the right kind", () => {
   });
 });
 
+test("a committed version of the wrong kind throws", () => {
+  const root = initRepo({ "package.json": JSON.stringify({ version: "1.2.3" }) });
+  const bin = stubGh(root, []);
+  const config = configWith({ fields: ["package.json"], kind: "fork" });
+  withPath(bin, () => {
+    assert.throws(() => catchUpState({ root, config }), /fork/i);
+  });
+});
+
 test("a version that differs from the agreed committed version throws", () => {
   const root = initRepo({ "package.json": JSON.stringify({ version: "1.2.3" }) });
   const config = configWith({ fields: ["package.json"] });

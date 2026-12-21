@@ -31,7 +31,7 @@ export function catchUpState({ root = process.cwd(), config, version = "" } = {}
         `Version ${version} does not match the agreed committed version ${agreed}`,
       );
     }
-    resolvedVersion = agreed;
+    resolvedVersion = resolveExplicitVersion(resolvedConfig, agreed);
   }
 
   const tag = formatTag(resolvedConfig.tagFormat, resolvedVersion);
