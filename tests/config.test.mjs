@@ -236,6 +236,25 @@ test("accepts upstream and upstreamBranch without errors", () => {
   assert.equal(config.upstreamBranch, "develop");
 });
 
+test("names version in the error for a non-object version", () => {
+  assert.throws(() => validateConfig({ ...newBase, version: "semver" }), /version/);
+  assert.throws(() => validateConfig({ ...newBase, version: [] }), /version/);
+});
+
+test("names build in the error for a non-object build", () => {
+  assert.throws(() => validateConfig({ ...newBase, build: "npm test" }), /build/);
+  assert.throws(() => validateConfig({ ...newBase, build: [] }), /build/);
+});
+
+test("names release in the error for a non-object release", () => {
+  assert.throws(() => validateConfig({ ...newBase, release: "main.js" }), /release/);
+  assert.throws(() => validateConfig({ ...newBase, release: [] }), /release/);
+  assert.throws(
+    () => validateConfig({ ...legacyBase, release: "main.js" }, { legacy: true }),
+    /release/,
+  );
+});
+
 test("loadConfig prefers repo-release.json over fork-release.json", () => {
   const root = mkdtempSync(join(tmpdir(), "repo-ops-config-"));
   writeConfig(root, "fork-release.json", legacyBase);

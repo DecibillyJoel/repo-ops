@@ -42,6 +42,16 @@ function inferFormat(path, name) {
   fail(`${name} has no known extension, so it requires an explicit format`);
 }
 
+function checkSection(value, name) {
+  if (value === undefined) {
+    return {};
+  }
+  if (!isObject(value)) {
+    fail(`${name} must be an object, got ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
 function checkString(value, name) {
   if (typeof value !== "string") {
     fail(`${name} must be a string, got ${JSON.stringify(value)}`);
@@ -133,7 +143,7 @@ function checkVersionFields(versionFields) {
 }
 
 function checkBuild(rawBuild) {
-  const build = isObject(rawBuild) ? rawBuild : {};
+  const build = checkSection(rawBuild, "build");
   const source = { ...build };
   return {
     nodeVersion: checkString(source.nodeVersion ?? "22", "build.nodeVersion"),
@@ -146,7 +156,7 @@ function checkBuild(rawBuild) {
 }
 
 function checkRelease(rawRelease, enabledDefault) {
-  const release = isObject(rawRelease) ? rawRelease : {};
+  const release = checkSection(rawRelease, "release");
   let enabled = enabledDefault;
   if (release.enabled !== undefined) {
     if (typeof release.enabled !== "boolean") {
@@ -166,7 +176,7 @@ export function validateConfig(raw, { legacy = false } = {}) {
     fail("config must be a JSON object");
   }
   const legacyVersion = legacy ? raw : {};
-  const newVersion = isObject(raw.version) ? raw.version : {};
+  const newVersion = checkSection(raw.version, "version");
   const versionSource = legacy ? legacyVersion : newVersion;
 
   const kind = versionSource.kind ?? (legacy ? "fork" : "semver");
@@ -205,11 +215,11 @@ export function validateConfig(raw, { legacy = false } = {}) {
     : checkBuild(raw.build);
 
   const legacyAssets = legacy ? raw.assets : undefined;
-  const newRelease = isObject(raw.release) ? raw.release : {};
-  const rawAssetsExists = legacyAssets !== undefined || raw.release?.assets !== undefined;
+  const newRelease = checkSection(raw.release, "release");
+  const rawAssetsExists = legacyAssets !== undefined || newRelease.assets !== undefined;
   const enabledDefault = rawAssetsExists || kind === "fork";
   const release = checkRelease(
-    legacy ? { ...(isObject(raw.release) ? raw.release : {}), assets: legacyAssets ?? [] } : newRelease,
+    legacy ? { ...newRelease, assets: legacyAssets ?? [] } : newRelease,
     enabledDefault,
   );
 
