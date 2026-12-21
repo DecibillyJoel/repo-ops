@@ -4,8 +4,8 @@ function fail(message) {
   throw new Error(message);
 }
 
-export function runGh(args, { root = process.cwd(), allowFail = false } = {}) {
-  const result = spawnSync("gh", args, { cwd: root, encoding: "utf8" });
+export function runGh(args, { root = process.cwd(), allowFail = false, env = process.env } = {}) {
+  const result = spawnSync("gh", args, { cwd: root, encoding: "utf8", env });
   if (result.error) {
     fail(`Cannot run gh: ${result.error.message}`);
   }
@@ -31,8 +31,8 @@ export function hasTag(root, tag) {
     .includes(tag);
 }
 
-export function hasRelease(tag, { root = process.cwd() } = {}) {
-  const result = runGh(["release", "view", tag], { root, allowFail: true });
+export function hasRelease(tag, { root = process.cwd(), env = process.env } = {}) {
+  const result = runGh(["release", "view", tag], { root, allowFail: true, env });
   return result.status === 0;
 }
 
