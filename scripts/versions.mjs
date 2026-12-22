@@ -29,10 +29,6 @@ function isValidVersion(version) {
   );
 }
 
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 function highestVersion(versions) {
   return versions.reduce((highest, version) =>
     semver.gt(version, highest) ? version : highest,
@@ -190,14 +186,15 @@ export function calculateCandidate({
         if (!PRERELEASE_LABEL_PATTERN.test(label)) {
           fail(`Prerelease label ${JSON.stringify(label)} is not valid`);
         }
-        const pattern = new RegExp(
-          `^${escapeRegExp(next)}-${escapeRegExp(label)}\\.(\\d+)$`,
-        );
+        const prefix = `${next}-${label}.`;
         let highestCounter = 0;
         for (const item of knownVersions) {
-          const match = pattern.exec(item);
-          if (match) {
-            highestCounter = Math.max(highestCounter, Number(match[1]));
+          if (!item.startsWith(prefix)) {
+            continue;
+          }
+          const suffix = item.slice(prefix.length);
+          if (/^\d+$/.test(suffix)) {
+            highestCounter = Math.max(highestCounter, Number(suffix));
           }
         }
         candidate = `${next}-${label}.${highestCounter + 1}`;

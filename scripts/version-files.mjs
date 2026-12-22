@@ -2,12 +2,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function fail(message) {
   throw new Error(message);
-}
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function readText(root, path) {
@@ -41,30 +39,40 @@ function writeJson(root, path, value, originalText) {
 }
 
 function getJsonField(object, field, path) {
-  let target = object;
-  for (const key of field.split(".")) {
-    if (target === null || typeof target !== "object" || !Object.hasOwn(target, key)) {
-      fail(`Missing field ${field} in ${path}`);
-    }
-    target = target[key];
+  const keys = field.split(".");
+  if (keys.some((key) => UNSAFE_KEYS.has(key))) {
+    fail(`Unsafe field ${field} in ${path}`);
   }
-  return target;
+  return getJsonFieldAt(object, keys, 0, field, path);
+}
+
+function getJsonFieldAt(target, keys, index, field, path) {
+  const key = keys[index];
+  if (target === null || typeof target !== "object" || !Object.hasOwn(target, key)) {
+    fail(`Missing field ${field} in ${path}`);
+  }
+  const value = target[key];
+  return index === keys.length - 1 ? value : getJsonFieldAt(value, keys, index + 1, field, path);
 }
 
 function setJsonField(object, field, value, path) {
   const keys = field.split(".");
-  let target = object;
-  for (const key of keys.slice(0, -1)) {
-    if (target === null || typeof target !== "object" || !Object.hasOwn(target, key)) {
-      fail(`Missing field ${field} in ${path}`);
-    }
-    target = target[key];
+  if (keys.some((key) => UNSAFE_KEYS.has(key))) {
+    fail(`Unsafe field ${field} in ${path}`);
   }
-  const last = keys[keys.length - 1];
-  if (target === null || typeof target !== "object" || !Object.hasOwn(target, last)) {
+  setJsonFieldAt(object, keys, 0, value, field, path);
+}
+
+function setJsonFieldAt(target, keys, index, value, field, path) {
+  const key = keys[index];
+  if (target === null || typeof target !== "object" || !Object.hasOwn(target, key)) {
     fail(`Missing field ${field} in ${path}`);
   }
-  target[last] = value;
+  if (index === keys.length - 1) {
+    target[key] = value;
+    return;
+  }
+  setJsonFieldAt(target[key], keys, index + 1, value, field, path);
 }
 
 function formatOf(entry) {
@@ -87,8 +95,21 @@ function yamlField(entry) {
   return entry.field ?? "version";
 }
 
-function yamlLinePattern(field) {
-  return new RegExp(`^([ \\t]*)${escapeRegExp(field)}:([ \\t]*)(.*?)[ \\t]*$`, "m");
+function findYamlLine(lines, field) {
+  const prefix = `${field}:`;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const indent = /^[ \t]*/.exec(line)[0];
+    const rest = line.slice(indent.length);
+    if (!rest.startsWith(prefix)) {
+      continue;
+    }
+    const after = rest.slice(prefix.length);
+    const gap = /^[ \t]*/.exec(after)[0];
+    const value = after.slice(gap.length).replace(/[ \t]+$/, "");
+    return { index, indent, gap, value };
+  }
+  return null;
 }
 
 function stripQuotes(value) {
@@ -104,32 +125,30 @@ function stripQuotes(value) {
 function readYamlVersion(root, entry) {
   const field = yamlField(entry);
   const text = readText(root, entry.path);
-  const match = yamlLinePattern(field).exec(text);
-  if (match === null || match[3] === "") {
+  const match = findYamlLine(text.split("\n"), field);
+  if (match === null || match.value === "") {
     fail(`No ${field} line in ${entry.path}`);
   }
-  return stripQuotes(match[3]);
+  return stripQuotes(match.value);
 }
 
 function setYamlVersion(root, entry, version) {
   const field = yamlField(entry);
   const text = readText(root, entry.path);
-  const pattern = yamlLinePattern(field);
-  const match = pattern.exec(text);
+  const lines = text.split("\n");
+  const match = findYamlLine(lines, field);
   if (match === null) {
     fail(`No ${field} line in ${entry.path}`);
   }
-  const original = match[3];
+  const original = match.value;
   const quote =
     original.length >= 2 &&
     (original[0] === '"' || original[0] === "'") &&
     original[original.length - 1] === original[0]
       ? original[0]
       : "";
-  writeFileSync(
-    join(root, entry.path),
-    text.replace(pattern, (_, indent, gap) => `${indent}${field}:${gap}${quote}${version}${quote}`),
-  );
+  lines[match.index] = `${match.indent}${field}:${match.gap}${quote}${version}${quote}`;
+  writeFileSync(join(root, entry.path), lines.join("\n"));
 }
 
 function pkgbuildField(entry) {
@@ -153,25 +172,43 @@ function resolvedField(entry) {
 function readPkgbuildVersion(root, entry) {
   const field = pkgbuildField(entry);
   const text = readText(root, entry.path);
-  const pattern = new RegExp(`^${escapeRegExp(field)}=(\\S+)\\s*$`, "m");
-  const match = pattern.exec(text);
-  if (match === null) {
-    fail(`No ${field}= line in ${entry.path}`);
+  const prefix = `${field}=`;
+  for (const line of text.split("\n")) {
+    if (!line.startsWith(prefix)) {
+      continue;
+    }
+    const value = line.slice(prefix.length).trim();
+    if (value === "" || /\s/.test(value)) {
+      continue;
+    }
+    return value;
   }
-  return match[1];
+  fail(`No ${field}= line in ${entry.path}`);
 }
 
 function setPkgbuildVersion(root, entry, version) {
   const field = pkgbuildField(entry);
   const text = readText(root, entry.path);
-  const pattern = new RegExp(`^(${escapeRegExp(field)}=)\\S.*$`, "m");
-  if (!pattern.test(text)) {
+  const lines = text.split("\n");
+  const prefix = `${field}=`;
+  let found = false;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (!line.startsWith(prefix)) {
+      continue;
+    }
+    const rest = line.slice(prefix.length);
+    if (rest === "" || /\s/.test(rest[0])) {
+      continue;
+    }
+    lines[index] = `${prefix}${version}`;
+    found = true;
+    break;
+  }
+  if (!found) {
     fail(`No ${field}= line in ${entry.path}`);
   }
-  writeFileSync(
-    join(root, entry.path),
-    text.replace(pattern, (_, prefix) => `${prefix}${version}`),
-  );
+  writeFileSync(join(root, entry.path), lines.join("\n"));
 }
 
 function readEntryVersion(root, entry) {
