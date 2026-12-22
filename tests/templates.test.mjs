@@ -84,7 +84,8 @@ test("manual-release.yml catch-up uses state check and tag repair", () => {
 
 test("manual-release.yml sets write permission, concurrency, and GITHUB_TOKEN", () => {
   const text = readTemplate("manual-release.yml");
-  assert.match(text, /permissions:\s*\n\s*contents:\s*write/);
+  assert.match(text, /^permissions: \{\}$/m);
+  assert.match(text, /  release:\n    permissions:\n      contents: write/);
   assert.match(text, /group:\s*repo-ops-release/);
   assert.match(text, /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/);
 });
@@ -110,8 +111,11 @@ test("version.yml declares the version inputs and release input", () => {
 
 test("version.yml sets contents and actions write permissions", () => {
   const text = readTemplate("version.yml");
-  assert.match(text, /permissions:[\s\S]{0,120}contents:\s*write/);
-  assert.match(text, /permissions:[\s\S]{0,120}actions:\s*write/);
+  assert.match(text, /^permissions: \{\}$/m);
+  assert.match(
+    text,
+    /  release:\n    permissions:\n      contents: write\n      actions: write/,
+  );
 });
 
 test("version.yml calls the shared scripts and dispatches the package workflow", () => {
