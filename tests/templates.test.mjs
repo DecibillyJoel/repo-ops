@@ -17,7 +17,7 @@ const assertTargetRepoCheckout = (text) => {
 
 const assertRepoOpsCheckout = (text) => {
   assert.match(text, /repository:\s*DecibillyJoel\/repo-ops/);
-  assert.match(text, /ref:\s*v1\b/);
+  assert.match(text, /ref:\s*v2\b/);
   assert.match(text, /path:\s*\.repo-ops\b/);
 };
 
@@ -159,7 +159,7 @@ test("build.yml builds and uploads artifacts when patterns exist", () => {
   assert.match(text, /sed '\/\^\$\/d; s\|\^\|repo\/\|'/);
   assert.match(
     text,
-    /actions\/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4/,
+    /actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2/,
   );
   assert.match(text, /if:\s*steps\.[a-zA-Z0-9_-]+\.outputs\.[a-zA-Z0-9_-]+\s*==\s*'true'/);
 });
@@ -169,11 +169,11 @@ test("all templates pin action references to commit SHAs", () => {
     const text = readTemplate(name);
     assert.match(
       text,
-      /actions\/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4/,
+      /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1/,
     );
     assert.match(
       text,
-      /actions\/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4/,
+      /actions\/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0/,
     );
     assert.doesNotMatch(
       text,
