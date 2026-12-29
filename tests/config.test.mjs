@@ -129,6 +129,34 @@ test("accepts a pkgbuild field with pkgver", () => {
   ]);
 });
 
+test("infers toml format from a pyproject path", () => {
+  const config = validateConfig({
+    ...newBase,
+    version: {
+      ...newBase.version,
+      lockfile: "none",
+      fields: [{ path: "pyproject.toml", field: "project.version" }],
+    },
+  });
+  assert.deepEqual(config.version.fields, [
+    { path: "pyproject.toml", field: "project.version", format: "toml" },
+  ]);
+});
+
+test("rejects addEntry for a toml entry", () => {
+  assert.throws(
+    () =>
+      validateConfig({
+        ...newBase,
+        version: {
+          ...newBase.version,
+          fields: [{ path: "pyproject.toml", format: "toml", addEntry: true }],
+        },
+      }),
+    /toml|field|addEntry/,
+  );
+});
+
 test("maps yaml format and resolves minAppVersionFrom", () => {
   const config = validateConfig({
     ...newBase,

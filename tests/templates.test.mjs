@@ -17,7 +17,7 @@ const assertTargetRepoCheckout = (text) => {
 
 const assertRepoOpsCheckout = (text) => {
   assert.match(text, /repository:\s*DecibillyJoel\/repo-ops/);
-  assert.match(text, /ref:\s*v3\b/);
+  assert.match(text, /ref:\s*v4\b/);
   assert.match(text, /path:\s*\.repo-ops\b/);
 };
 

@@ -6,7 +6,7 @@ export const CONFIG_PATHS = [".github/repo-release.json", ".github/fork-release.
 
 const KINDS = ["semver", "fork"];
 const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "none"];
-const FORMATS = ["json", "yaml", "pkgbuild"];
+const FORMATS = ["json", "yaml", "pkgbuild", "toml"];
 export const DEFAULT_PRERELEASE_LABEL = "rc";
 
 function fail(message) {
@@ -36,6 +36,9 @@ function inferFormat(path, name) {
   }
   if (path.endsWith(".yml") || path.endsWith(".yaml")) {
     return "yaml";
+  }
+  if (path.endsWith(".toml")) {
+    return "toml";
   }
   if (basename(path) === "PKGBUILD") {
     fail(`${name} has a PKGBUILD path, so it requires format "pkgbuild"`);
@@ -113,8 +116,8 @@ function checkVersionFields(versionFields) {
     } else {
       format = inferFormat(entry.path, name);
     }
-    if (format === "pkgbuild" && (hasAddEntry || !hasField)) {
-      fail(`${name} with format "pkgbuild" requires field and does not accept addEntry`);
+    if ((format === "pkgbuild" || format === "toml") && (hasAddEntry || !hasField)) {
+      fail(`${name} with format "${format}" requires field and does not accept addEntry`);
     }
     if (hasField) {
       checkString(entry.field, `${name}.field`);

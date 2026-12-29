@@ -30,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
           repository: DecibillyJoel/repo-ops
-          ref: v3
+          ref: v4
           path: .repo-ops
 
       - name: Read config
