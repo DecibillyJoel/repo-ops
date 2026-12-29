@@ -88,6 +88,9 @@ function formatOf(entry) {
   if (basename(entry.path) === "PKGBUILD") {
     return "pkgbuild";
   }
+  if (entry.path.endsWith(".toml")) {
+    return "toml";
+  }
   fail(`No format for ${entry.path}`);
 }
 
@@ -169,6 +172,95 @@ function resolvedField(entry) {
   return undefined;
 }
 
+function tomlTarget(field, path) {
+  const keys = field.split(".").map((key) => key.trim());
+  if (keys.length === 0 || keys.some((key) => key === "" || UNSAFE_KEYS.has(key))) {
+    fail(`Unsafe or empty field ${field} in ${path}`);
+  }
+  return { section: keys.slice(0, -1).join("."), key: keys[keys.length - 1] };
+}
+
+function tomlSectionName(header) {
+  return header
+    .split(".")
+    .map((part) => part.trim())
+    .join(".");
+}
+
+function findTomlAssignment(lines, target, path, field) {
+  let current = "";
+  const keyPattern = /^([ \t]*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))([ \t]*=[ \t]*)(.*)$/;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) {
+      continue;
+    }
+    const header = /^\[\[?([^\[\]]+)\]\]?[ \t]*(?:#.*)?$/.exec(trimmed);
+    if (header !== null) {
+      current = tomlSectionName(header[1]);
+      continue;
+    }
+    const match = keyPattern.exec(line);
+    if (match === null) {
+      continue;
+    }
+    if (current === target.section && stripQuotes(match[2]) === target.key) {
+      return { index, indent: match[1], rawKey: match[2], sep: match[3], rawValue: match[4] };
+    }
+  }
+  fail(`No ${field} field in ${path}`);
+}
+
+function parseTomlString(rawValue, field, path) {
+  if (rawValue.startsWith('"')) {
+    let index = 1;
+    while (index < rawValue.length) {
+      if (rawValue[index] === "\\") {
+        index += 2;
+        continue;
+      }
+      if (rawValue[index] === '"') {
+        break;
+      }
+      index += 1;
+    }
+    if (index >= rawValue.length) {
+      fail(`Invalid TOML string for ${field} in ${path}`);
+    }
+    return {
+      quote: '"',
+      value: rawValue.slice(1, index),
+      rest: rawValue.slice(index + 1),
+    };
+  }
+  if (rawValue.startsWith("'")) {
+    const end = rawValue.indexOf("'", 1);
+    if (end === -1) {
+      fail(`Invalid TOML string for ${field} in ${path}`);
+    }
+    return { quote: "'", value: rawValue.slice(1, end), rest: rawValue.slice(end + 1) };
+  }
+  fail(`Field ${field} in ${path} must be a quoted TOML string`);
+}
+
+function readTomlVersion(root, entry) {
+  const text = readText(root, entry.path);
+  const target = tomlTarget(entry.field, entry.path);
+  const match = findTomlAssignment(text.split("\n"), target, entry.path, entry.field);
+  return parseTomlString(match.rawValue, entry.field, entry.path).value;
+}
+
+function setTomlVersion(root, entry, version) {
+  const text = readText(root, entry.path);
+  const lines = text.split("\n");
+  const target = tomlTarget(entry.field, entry.path);
+  const match = findTomlAssignment(lines, target, entry.path, entry.field);
+  const parsed = parseTomlString(match.rawValue, entry.field, entry.path);
+  lines[match.index] = `${match.indent}${match.rawKey}${match.sep}${parsed.quote}${version}${parsed.quote}${parsed.rest}`;
+  writeFileSync(join(root, entry.path), lines.join("\n"));
+}
+
 function readPkgbuildVersion(root, entry) {
   const field = pkgbuildField(entry);
   const text = readText(root, entry.path);
@@ -219,6 +311,9 @@ function readEntryVersion(root, entry) {
   if (format === "pkgbuild") {
     return readPkgbuildVersion(root, entry);
   }
+  if (format === "toml") {
+    return readTomlVersion(root, entry);
+  }
   const { object } = readJsonWithText(root, entry.path);
   const value = getJsonField(object, entry.field, entry.path);
   if (typeof value !== "string") {
@@ -252,6 +347,10 @@ function applyEntry(root, entry, version) {
   }
   if (format === "pkgbuild") {
     setPkgbuildVersion(root, entry, version);
+    return;
+  }
+  if (format === "toml") {
+    setTomlVersion(root, entry, version);
     return;
   }
   const { object, text } = readJsonWithText(root, entry.path);

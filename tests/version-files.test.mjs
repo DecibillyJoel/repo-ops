@@ -253,6 +253,55 @@ test("writeVersionFiles reports only changed paths and removes duplicates", () =
   assert.deepEqual(writeVersionFiles({ root, config, version: "1.0.1" }), []);
 });
 
+test("a TOML field changes the version in its table and keeps the rest", () => {
+  const pyproject = [
+    "[build-system]",
+    'requires = ["setuptools>=61"]',
+    "",
+    "[project]",
+    'name = "location-moving"',
+    'version = "0.1.0" # release',
+    'description = "x"',
+    "",
+    "[tool.other]",
+    'version = "9.9.9"',
+    "",
+  ].join("\n");
+  const root = repo({ "pyproject.toml": pyproject });
+  const config = configOf([
+    { path: "pyproject.toml", format: "toml", field: "project.version" },
+  ]);
+  assert.deepEqual(readFieldVersions({ root, config }), [
+    { path: "pyproject.toml", field: "project.version", version: "0.1.0" },
+  ]);
+  assert.deepEqual(writeVersionFiles({ root, config, version: "0.2.0" }), ["pyproject.toml"]);
+  const text = readFileSync(join(root, "pyproject.toml"), "utf8");
+  assert.match(text, /^version = "0\.2\.0" # release$/m);
+  assert.match(text, /^\[tool\.other\]\nversion = "9\.9\.9"$/m);
+  assert.equal(readFieldVersions({ root, config })[0].version, "0.2.0");
+});
+
+test("a TOML single-quoted version keeps its quote", () => {
+  const root = repo({ "pyproject.toml": "[project]\nversion = '1.2.3'\n" });
+  const config = configOf([
+    { path: "pyproject.toml", format: "toml", field: "project.version" },
+  ]);
+  assert.equal(readFieldVersions({ root, config })[0].version, "1.2.3");
+  writeVersionFiles({ root, config, version: "1.2.4" });
+  assert.equal(readFileSync(join(root, "pyproject.toml"), "utf8"), "[project]\nversion = '1.2.4'\n");
+});
+
+test("a TOML file with no requested version field throws", () => {
+  const root = repo({ "pyproject.toml": '[project]\nname = "x"\n' });
+  const config = configOf([
+    { path: "pyproject.toml", format: "toml", field: "project.version" },
+  ]);
+  assert.throws(
+    () => writeVersionFiles({ root, config, version: "0.2.0" }),
+    /pyproject\.toml/,
+  );
+});
+
 test("readFieldVersions reports the resolved pkgbuild field name", () => {
   const root = repo({ "packaging/PKGBUILD": "pkgname=demo\npkgver=1.2.3\n" });
   const config = configOf([{ path: "packaging/PKGBUILD", format: "pkgbuild" }]);
