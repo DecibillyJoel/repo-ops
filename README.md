@@ -146,11 +146,16 @@ Inputs:
 - `bump`: `default`, `patch`, `minor`, `major`, `fork`, or `explicit`. The default is `default`.
 - `prerelease`: boolean. The default is `false`.
 - `prereleaseLabel`: string. The default is `""`.
+- `protectedBranchAction`: `pr` or `bypass`. The default is `pr`.
 - `version`: string. The default is `""`.
 
-The workflow calculates a version, writes the version files, verifies them, commits and tags, builds, and creates a GitHub release.
+The workflow calculates a version, writes the version files, and verifies them. It commits the version change and attempts to push the default branch. When the push is rejected because the branch is protected and `protectedBranchAction` is `pr`, it pushes branch `repo-ops-release/manual-release/<tag>`, opens a pull request, and stops. A `pull_request: closed` job creates the tag, builds, and creates the GitHub release after the pull request merges.
 
-In `catch-up` mode, the workflow verifies the tag and the release separately. It creates a missing tag and builds or creates a missing release.
+When the branch is unprotected, or when `protectedBranchAction` is `bypass`, the workflow commits, tags, builds, and releases in one run. A bypass push needs a credential or branch protection rule that allows the push. The automatic `GITHUB_TOKEN` cannot bypass a required pull request.
+
+The workflow checks protection by attempting the push. The automatic `GITHUB_TOKEN` cannot read classic branch protection because that API requires Administration read permission.
+
+In `catch-up` mode, the workflow verifies the tag and the release separately. It creates a missing tag and builds or creates a missing release. Catch-up does not push to the default branch, so branch protection does not block it.
 
 ### `version.yml`
 
@@ -160,6 +165,8 @@ Inputs:
 - `release`: boolean. The default is `false`.
 
 The workflow calculates and tags the version. It runs build and release only when `release` is `true`. After a new tag, it starts `release.packageWorkflow` through `workflow_dispatch`.
+
+The `protectedBranchAction` and pull request flow match `manual-release.yml`. It pushes branch `repo-ops-release/version/<tag>`. The pull request body records the `release` input so the publish job knows whether to build and create the release after merge.
 
 ### `build.yml`
 
@@ -181,6 +188,8 @@ The workflow runs the configured build steps. It uploads files that match `build
 ## Token Rules
 
 All workflow pushes use the automatic `GITHUB_TOKEN`. Do not add a personal access token. The workflows set `GH_TOKEN` to `${{ github.token }}`.
+
+The PR path uses `pull-requests: write` only in the dispatch job that opens the pull request. The publish job uses `contents: write`. The automatic `GITHUB_TOKEN` can push unprotected branches, open pull requests, create tags, and create releases. It cannot approve its own pull request or bypass branch protection. A human must approve and merge the release pull request.
 
 A tag push from `GITHUB_TOKEN` does not start a tag-triggered workflow. For Arch repositories, the version workflow starts the package workflow explicitly.
 
@@ -204,7 +213,8 @@ The package workflow must accept `workflow_dispatch` with a `ref` input.
 - `scripts/version-plan.mjs`: calculates a candidate version and tag.
 - `scripts/write-version.mjs`: writes the version files and the lockfile.
 - `scripts/verify-version.mjs`: verifies the version fields.
-- `scripts/version-git.mjs`: commits the version change, creates the tag, and pushes both.
+- `scripts/release-git.mjs`: commits the version change and pushes the default branch. When the push hits branch protection and `protectedBranchAction` is `pr`, it pushes branch `repo-ops-release/<workflow>/<tag>` and opens or reuses a release pull request. Otherwise it creates and pushes the tag. It reports a clear error when `protectedBranchAction` is `bypass` and the push hits branch protection.
+- `scripts/version-git.mjs`: commits the version change, creates the tag, and pushes both. It reports a clear error when branch protection rejects the push.
 - `scripts/catch-up-state.mjs`: reports tag and release state.
 - `scripts/create-tag.mjs`: creates a tag. The `--repair` flag uses the release target commit when it resolves.
 - `scripts/build.mjs`: runs the install, test, build, and pack commands.

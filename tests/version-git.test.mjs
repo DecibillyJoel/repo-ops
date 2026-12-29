@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitAndTag, parseArgs } from "../scripts/version-git.mjs";
@@ -22,7 +22,7 @@ const git = (root, args, { allowFail = false } = {}) => {
   return result;
 };
 
-const setup = () => {
+const setup = ({ rejectPush = false } = {}) => {
   const base = mkdtempSync(join(tmpdir(), "repo-ops-version-git-"));
   tempDirs.push(base);
   const origin = join(base, "origin.git");
@@ -38,6 +38,14 @@ const setup = () => {
   git(root, ["commit", "-q", "-m", "init"]);
   git(root, ["remote", "add", "origin", origin]);
   git(root, ["push", "-q", "origin", "main"]);
+  if (rejectPush) {
+    const hook = join(origin, "hooks", "pre-receive");
+    writeFileSync(
+      hook,
+      "#!/bin/sh\nprintf 'GH006: Protected branch update failed for refs/heads/main.\\n' >&2\nexit 1\n",
+    );
+    chmodSync(hook, 0o755);
+  }
   return { root, origin };
 };
 
@@ -102,6 +110,21 @@ test("a remote-only tag fails before the branch push", () => {
   assert.throws(() => commitAndTag({ root, tag: "v2.1.0", version: "2.1.0" }), /origin/i);
   assert.equal(originHead(origin, "main"), before);
   assert.equal(git(root, ["rev-parse", "HEAD"]).stdout.trim(), before);
+});
+
+test("a protected branch push fails with the protectedBranchAction hint", () => {
+  const { root, origin } = setup({ rejectPush: true });
+  const before = originHead(origin, "main");
+  writeFileSync(join(root, "file.txt"), "blocked\n");
+  assert.throws(
+    () => commitAndTag({ root, tag: "v1.0.0", version: "1.0.0" }),
+    /branch is protected.*protectedBranchAction/i,
+  );
+  assert.equal(originHead(origin, "main"), before);
+  const remoteTag = git(origin, ["rev-parse", "--verify", "refs/tags/v1.0.0"], {
+    allowFail: true,
+  });
+  assert.notEqual(remoteTag.status, 0);
 });
 
 test("parseArgs reads the tag, version, and message options", () => {

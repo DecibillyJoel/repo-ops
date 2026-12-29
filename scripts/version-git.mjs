@@ -67,7 +67,17 @@ export function commitAndTag({
       commitMessage,
     ]);
     const branch = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.trim();
-    git(root, ["push", "origin", branch]);
+    try {
+      git(root, ["push", "origin", branch]);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      if (/GH006|protected branch/i.test(detail)) {
+        fail(
+          `Cannot push ${branch} because the branch is protected. Set protectedBranchAction to pr or configure a bypass actor or token. ${detail}`,
+        );
+      }
+      throw error;
+    }
     committed = true;
   }
 

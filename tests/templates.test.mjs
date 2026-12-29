@@ -17,7 +17,7 @@ const assertTargetRepoCheckout = (text) => {
 
 const assertRepoOpsCheckout = (text) => {
   assert.match(text, /repository:\s*DecibillyJoel\/repo-ops/);
-  assert.match(text, /ref:\s*v2\b/);
+  assert.match(text, /ref:\s*v3\b/);
   assert.match(text, /path:\s*\.repo-ops\b/);
 };
 
@@ -54,7 +54,7 @@ const manualScripts = [
   "version-plan.mjs",
   "write-version.mjs",
   "verify-version.mjs",
-  "version-git.mjs",
+  "release-git.mjs",
   "build.mjs",
   "create-release.mjs",
 ];
@@ -68,7 +68,16 @@ test("manual-release.yml checks out target repo and repo-ops as siblings", () =>
 
 test("manual-release.yml declares the required inputs", () => {
   const text = readTemplate("manual-release.yml");
-  assertInputNames(text, ["mode", "bump", "prerelease", "prereleaseLabel", "version"]);
+  assertInputNames(text, [
+    "mode",
+    "bump",
+    "prerelease",
+    "prereleaseLabel",
+    "protectedBranchAction",
+    "version",
+  ]);
+  assert.match(text, /      protectedBranchAction:[\s\S]{0,250}options:\n          - pr\n          - bypass/);
+  assert.match(text, /protectedBranchAction:[\s\S]{0,400}default: pr/);
 });
 
 test("manual-release.yml calls each shared release script", () => {
@@ -82,12 +91,34 @@ test("manual-release.yml catch-up uses state check and tag repair", () => {
   assert.match(text, /create-tag\.mjs\s+"\$TAG"\s+--repair/);
 });
 
-test("manual-release.yml sets write permission, concurrency, and GITHUB_TOKEN", () => {
+test("manual-release.yml sets write permissions, concurrency, and GITHUB_TOKEN", () => {
   const text = readTemplate("manual-release.yml");
   assert.match(text, /^permissions: \{\}$/m);
-  assert.match(text, /  release:\n    permissions:\n      contents: write/);
+  assert.match(
+    text,
+    /  release:\n    if:[^\n]*\n    permissions:\n      contents: write\n      pull-requests: write/,
+  );
+  assert.match(text, /  publish:\n    if:[\s\S]*?    permissions:\n      contents: write\n/);
   assert.match(text, /group:\s*repo-ops-release/);
   assert.match(text, /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/);
+});
+
+test("manual-release.yml opens a pull request on a protected branch and publishes after merge", () => {
+  const text = readTemplate("manual-release.yml");
+  assert.match(text, /^  pull_request:\n    types: \[closed\]/m);
+  assert.doesNotMatch(text, /branch-protection\.mjs/);
+  assert.doesNotMatch(text, /release-pr\.mjs/);
+  assert.match(text, /release-git\.mjs/);
+  assert.match(text, /--protected-branch-action "\$PROTECTED_BRANCH_ACTION"/);
+  assert.match(text, /--repo "\$REPO" --base "\$BASE" --workflow manual-release --release/);
+  assert.match(text, /github\.event\.pull_request\.merged == true/);
+  assert.match(text, /head\.repo\.full_name == github\.repository/);
+  assert.match(text, /github\.event\.pull_request\.base\.ref == github\.event\.repository\.default_branch/);
+  assert.match(text, /startsWith\(github\.event\.pull_request\.head\.ref, 'repo-ops-release\/manual-release\/'\)/);
+  assert.match(text, /create-tag\.mjs "\$TAG"/);
+  const publishStart = text.indexOf("  publish:");
+  assert.match(text.slice(publishStart), /create-tag\.mjs "\$TAG"\n/);
+  assert.doesNotMatch(text.slice(publishStart), /--repair/);
 });
 
 test("version.yml checks out target repo and repo-ops as siblings", () => {
@@ -104,18 +135,38 @@ test("version.yml declares the version inputs and release input", () => {
     "bump",
     "prerelease",
     "prereleaseLabel",
+    "protectedBranchAction",
     "version",
     "release",
   ]);
 });
 
-test("version.yml sets contents and actions write permissions", () => {
+test("version.yml sets job write permissions", () => {
   const text = readTemplate("version.yml");
   assert.match(text, /^permissions: \{\}$/m);
   assert.match(
     text,
-    /  release:\n    permissions:\n      contents: write\n      actions: write/,
+    /  release:\n    if:[^\n]*\n    permissions:\n      contents: write\n      pull-requests: write\n      actions: write/,
   );
+  assert.match(
+    text,
+    /  publish:\n    if:[\s\S]*?    permissions:\n      contents: write\n      actions: write\n/,
+  );
+});
+
+test("version.yml opens a pull request on a protected branch and publishes after merge", () => {
+  const text = readTemplate("version.yml");
+  assert.match(text, /^  pull_request:\n    types: \[closed\]/m);
+  assert.doesNotMatch(text, /branch-protection\.mjs/);
+  assert.doesNotMatch(text, /release-pr\.mjs/);
+  assert.match(text, /release-git\.mjs/);
+  assert.match(text, /--protected-branch-action "\$PROTECTED_BRANCH_ACTION"/);
+  assert.match(text, /--workflow version/);
+  assert.match(text, /args\+=\(--release\)/);
+  assert.match(text, /repo-ops-release: release=true/);
+  assert.match(text, /github\.event\.pull_request\.merged == true/);
+  assert.match(text, /github\.event\.pull_request\.base\.ref == github\.event\.repository\.default_branch/);
+  assert.match(text, /startsWith\(github\.event\.pull_request\.head\.ref, 'repo-ops-release\/version\/'\)/);
 });
 
 test("version.yml calls the shared scripts and dispatches the package workflow", () => {
@@ -127,18 +178,13 @@ test("version.yml calls the shared scripts and dispatches the package workflow",
   assert.notEqual(dispatch, -1, "version.yml must run gh workflow run");
   assert.match(text, /release\.packageWorkflow/);
   assert.match(text, /-f\s+"?ref=/);
-  assert.ok(
-    dispatch > text.lastIndexOf("version-git.mjs"),
-    "package dispatch must follow tag creation in bump mode",
-  );
-  assert.ok(
-    dispatch > text.lastIndexOf("create-tag.mjs"),
-    "package dispatch must follow tag creation in catch-up mode",
-  );
   const stepStart = text.lastIndexOf("- name: Start package workflow", dispatch);
   assert.notEqual(stepStart, -1, "missing Start package workflow step");
   const step = text.slice(stepStart, dispatch);
   assert.match(step, /working-directory:\s*repo\b/);
+  assert.match(step, /steps\.pr\.outputs\.pull_request != 'true'/);
+  assert.ok(stepStart > text.indexOf("release-git.mjs"));
+  assert.ok(stepStart > text.indexOf("create-tag.mjs"));
 });
 
 test("build.yml checks out target repo and repo-ops as siblings", () => {
